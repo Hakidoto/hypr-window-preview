@@ -15,24 +15,11 @@ gi.require_version("GtkLayerShell", "0.1")
 gi.require_version("PangoCairo", "1.0")
 from gi.repository import Gdk, GdkPixbuf, Gio, GioUnix, GLib, Gtk, GtkLayerShell as Layer, Pango, PangoCairo
 
+from dux_theme import Theme, load_theme
+
 PREFIX = b"custom>>window-preview:"
 GAP, PAD, HEADER = 12, 18, 42
 POOL = ThreadPoolExecutor(max_workers=3)
-
-
-def rgb(value):
-    return tuple(channel / 255 for channel in bytes.fromhex(value.removeprefix("#")))
-
-
-# Appearance. Colors are in #RRGGBB and the font uses Pango notation.
-PANEL = rgb("#181520")
-OUTLINE = rgb("#ffffff")
-CARD = rgb("#25222e")
-SELECTED_CARD = rgb("#3c3055")
-ACCENT = rgb("#c4b0ff")
-TITLE = rgb("#faf6ff")
-PREVIEW = rgb("#110f16")
-FONT = "Noto Sans Medium 10"
 
 
 def query(name):
@@ -103,6 +90,8 @@ class Switcher:
         self.win.connect("draw", self.draw)
         self.win.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
         self.win.connect("button-press-event", self.click)
+        self.theme = None
+        self.apply_theme()
         self.ids = []
         self.pending = self.refresh = 0
         self.generation = 0
@@ -114,6 +103,28 @@ class Switcher:
         self.buf = b""
         GLib.io_add_watch(self.sock.fileno(), GLib.PRIORITY_DEFAULT,
                           GLib.IO_IN | GLib.IO_HUP | GLib.IO_ERR, self.receive)
+
+    def apply_theme(self):
+        theme = load_theme(self.theme or Theme())
+        if theme == self.theme:
+            return
+        if self.theme is None or theme.font_file != self.theme.font_file:
+            # Use the shell's private font only for this widget. Older Pango
+            # versions can still use the system's matching font or fallback.
+            font_map = None
+            if theme.font_file and hasattr(Pango.FontMap, "add_font_file"):
+                try:
+                    font_map = PangoCairo.FontMap.new()
+                    font_map.add_font_file(str(theme.font_file))
+                except GLib.Error:
+                    font_map = None
+            self.win.set_font_map(font_map)
+        self.font = Pango.FontDescription()
+        self.font.set_family(theme.family)
+        self.font.set_weight(theme.weight)
+        self.font.set_absolute_size(theme.size * Pango.SCALE)
+        self.theme = theme
+        self.win.queue_draw()
 
     def receive(self, _, condition):
         data = self.sock.recv(65536)
@@ -162,6 +173,7 @@ class Switcher:
         self.pending = 0
         if not self.ids:
             return False
+        self.apply_theme()
         self.items = {w["stableId"]: w for w in query("clients") if w["stableId"] in self.ids}
         outputs = query("monitors")
         out = next((m for m in outputs if m["id"] == self.screen), outputs[0])
@@ -205,6 +217,8 @@ class Switcher:
     def update(self, refresh=False):
         if not self.ids:
             return False
+        if refresh:
+            self.apply_theme()
         for i in sorted(self.boxes, key=lambda j: abs(j-self.index)):
             token = self.ids[i]
             if token not in self.items or token in self.jobs or (not refresh and token in self.frames):
@@ -239,9 +253,9 @@ class Switcher:
         if not self.ids:
             return True
         rect(cr, .5, .5, self.panel_w-1, self.panel_h-1, 22)
-        cr.set_source_rgba(*PANEL, .975)
+        cr.set_source_rgba(*self.theme.panel, .975)
         cr.fill_preserve()
-        cr.set_source_rgba(*OUTLINE, .17)
+        cr.set_source_rgba(*self.theme.outline, .32)
         cr.set_line_width(1)
         cr.stroke()
         for i, (x,y) in self.boxes.items():
@@ -250,9 +264,9 @@ class Switcher:
             active = i == self.index
             w, h = self.width, self.height
             rect(cr, x,y,w,h,14)
-            cr.set_source_rgb(*(SELECTED_CARD if active else CARD))
+            cr.set_source_rgb(*(self.theme.selected if active else self.theme.card))
             cr.fill_preserve()
-            cr.set_source_rgba(*ACCENT, 1 if active else .12)
+            cr.set_source_rgba(*self.theme.accent, 1 if active else .12)
             cr.set_line_width(3 if active else 1)
             cr.stroke()
             name = item.get("class", "")
@@ -262,16 +276,16 @@ class Switcher:
             paint_image(cr, icon, x+12,y+10,22,22)
             label = widget.create_pango_layout(item.get("title") or name or "Window closed")
             label.set_single_paragraph_mode(True)
-            label.set_font_description(Pango.FontDescription(FONT))
+            label.set_font_description(self.font)
             label.set_width((w-58)*Pango.SCALE)
             label.set_ellipsize(Pango.EllipsizeMode.END)
-            cr.set_source_rgb(*TITLE)
+            cr.set_source_rgb(*self.theme.title)
             cr.move_to(x+42, y+(HEADER-label.get_pixel_size()[1])/2)
             PangoCairo.show_layout(cr, label)
             cr.save()
             rect(cr,x+6,y+HEADER,w-12,h-HEADER-6,9)
             cr.clip()
-            cr.set_source_rgb(*PREVIEW)
+            cr.set_source_rgb(*self.theme.preview)
             cr.paint()
             if token in self.frames:
                 paint_image(cr,self.frames[token],x+6,y+HEADER,w-12,h-HEADER-6)

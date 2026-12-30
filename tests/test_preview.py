@@ -49,6 +49,21 @@ class OverlayTests(unittest.TestCase):
         overlay.layout()
         self.assertEqual(overlay.boxes, {4: (preview.PAD + (300 + preview.GAP) / 2, preview.PAD)})
 
+    def test_visible_refresh_updates_font_and_colors(self):
+        overlay = self.overlay
+        overlay.ids = ["a"]
+        overlay.index = 0
+        overlay.theme = preview.Theme()
+        changed = preview.Theme(family="Inter", size=18, weight=600, accent=(0.1, 0.2, 0.3))
+        with patch.object(preview, "load_theme", return_value=changed):
+            self.assertTrue(overlay.update(refresh=True))
+            self.assertEqual(overlay.theme, changed)
+            self.assertEqual(overlay.font.get_family(), "Inter")
+            self.assertEqual(overlay.font.get_size(), 18 * preview.Pango.SCALE)
+            self.assertEqual(overlay.font.get_weight(), 600)
+            overlay.update(refresh=True)
+            overlay.win.queue_draw.assert_called_once()
+
     def test_late_thumbnail_does_not_survive_hide(self):
         overlay = self.overlay
         old = overlay.generation

@@ -14,7 +14,7 @@ The panel opens on the monitor where you started switching. It skips hidden, pin
 
 ## Install
 
-Tested on Hyprland 0.57.2 with its Lua configuration, a systemd user session, Python 3 and grim 1.5.0 with `-T` support. The GTK overlay runs independently of Dux Shell.
+Tested on Hyprland 0.57.2 with its Lua configuration, a systemd user session, Python 3.10+ and grim 1.5.0 with `-T` support. Dux Shell is optional.
 
 On Arch Linux or CachyOS, install the runtime dependencies with
 
@@ -22,7 +22,15 @@ On Arch Linux or CachyOS, install the runtime dependencies with
 sudo pacman -S --needed gtk3 gtk-layer-shell python-gobject python-cairo grim
 ```
 
-From a terminal in your Hyprland session, clone this repository to a permanent location and run `./install.sh` inside it. The installer links the three files below to the checkout. It stops if any destination already belongs to something else.
+From a terminal in your Hyprland session, clone this repository to a permanent location.
+
+```sh
+git clone https://github.com/Hakidoto/hypr-window-preview.git
+cd hypr-window-preview
+./install.sh
+```
+
+The installer links the three files below to the checkout. It stops if any destination already belongs to something else.
 
 | Source | Installed path |
 | --- | --- |
@@ -40,7 +48,11 @@ Run `hyprctl reload` and check `hyprctl configerrors`. The installer starts the 
 
 ## Appearance
 
-The **Appearance** section near the top of [window-preview.py](window-preview.py) controls the colors and title font. Edit the hex values or the Pango font description and run `systemctl --user restart hypr-window-preview.service`. The default is a dark purple palette with Noto Sans Medium. Icons come from the active GTK icon theme. The palette and font are independent of Dux theme changes.
+With Dux Shell, the panel follows the selected light or dark palette, font family, weight and scale. Change your appearance in Dux and open Alt+Tab again. The switcher also checks for changes every 1.5 seconds while visible. Icons come from the active GTK icon theme.
+
+[dux_theme.py](dux_theme.py) reads the local Dux settings and session files, the selected custom theme, and the typography and wallpaper color caches. For stock presets and bundled fonts it looks up the running shell through `$XDG_RUNTIME_DIR/dms.path` or `DMS_SHELL_DIR`. It reads color literals from `Common/StockThemes.js` without executing JavaScript. Pango loads bundled fonts for the switcher only when its `add_font_file` API is available.
+
+This integration was tested with Dux Shell 2.2.1. Its internal file layout can change. If a theme update is incomplete, the overlay keeps the last usable colors. Without Dux it uses the standalone dark purple palette and Noto Sans Medium defined in `Theme`. GTK falls back to a local font when the requested family is unavailable.
 
 ## Maintenance
 
