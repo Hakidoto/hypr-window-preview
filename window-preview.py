@@ -35,24 +35,33 @@ def capture(identifier, width, height):
 
 
 def icon_for(app):
-    aliases = {"zen": "zen-browser", "steam_proton": "steam", "steam_app_default": "steam"}
-    name = aliases.get(app, app)
-    if name.startswith("steam_app_"):
-        name = "steam"
+    name = "zen-browser" if app == "zen" else app
+    theme = Gtk.IconTheme.get_default()
+    flags = Gtk.IconLookupFlags.FORCE_SIZE
+    # Named Proton windows can have their own desktop file and absolute icon.
     try:
         info = GioUnix.DesktopAppInfo.new(name + ".desktop") if "/" not in name else None
-    except (TypeError, GLib.Error):
-        info = None
-    icon = info.get_icon() if info else None
-    theme = Gtk.IconTheme.get_default()
-    try:
-        if icon:
-            item = theme.lookup_by_gicon(icon, 40, Gtk.IconLookupFlags.FORCE_SIZE)
+        if info and (icon := info.get_icon()):
+            item = theme.lookup_by_gicon(icon, 40, flags)
             if item:
                 return item.load_icon()
-        return theme.load_icon(name, 40, Gtk.IconLookupFlags.FORCE_SIZE)
-    except GLib.Error:
-        return theme.load_icon("application-x-executable", 40, Gtk.IconLookupFlags.FORCE_SIZE)
+    except (TypeError, GLib.Error):
+        pass
+
+    names = [name]
+    if name.startswith("steam_app_") or name == "steam_proton":
+        game_id = name.removeprefix("steam_app_")
+        if game_id.isdecimal():
+            names.append("steam_icon_" + game_id)
+        names.append("steam")
+    for candidate in names:
+        try:
+            item = theme.lookup_icon(candidate, 40, flags)
+            if item:
+                return item.load_icon()
+        except GLib.Error:
+            continue
+    return theme.load_icon("application-x-executable", 40, flags)
 
 
 def rect(cr, x, y, w, h, r):
@@ -119,8 +128,13 @@ class Switcher:
                 except GLib.Error:
                     font_map = None
             self.win.set_font_map(font_map)
+            self.win.get_pango_context().set_round_glyph_positions(False)
         self.font = Pango.FontDescription()
         self.font.set_family(theme.family)
+        if theme.family == "Google Sans Flex":
+            # Keep the font's default optical size. Pango's small-text
+            # optical sizing adds extra space between letters at 14 px.
+            self.font.set_variations("opsz=18")
         self.font.set_weight(theme.weight)
         self.font.set_absolute_size(theme.size * Pango.SCALE)
         self.theme = theme

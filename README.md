@@ -1,28 +1,37 @@
 # hypr-window-preview
 
-An Alt+Tab switcher for Hyprland. Hold Alt to preview windows from all monitors and regular workspaces. Release Alt to focus the selection. A quick tap switches immediately without taking any screenshots.
+A window switcher for Hyprland with thumbnail previews across monitors and workspaces.
 
-| Input | Action |
+Tap **Alt+Tab** to return to your previous window. Keep **Alt** held to browse previews on the monitor where you started. Focus stays on your current window until you choose another one.
+
+## Controls
+
+| While holding Alt | Action |
 | --- | --- |
-| Alt+Tab | Select the previous window, then cycle forward |
-| Alt+Shift+Tab | Cycle backward |
-| Release Alt | Focus the selected window |
-| Alt+Escape | Cancel without changing focus |
-| Click a preview | Focus that window |
+| Tab | Move forward |
+| Shift+Tab | Move backward |
+| Click a preview | Focus that window immediately |
+| Escape | Cancel and keep the current window |
 
-The panel opens on the monitor where you started switching. It skips hidden, pinned and special-workspace windows. Windows covered by a fullscreen app remain selectable. Switching to a floating window also raises it.
+Release **Alt** to focus the highlighted window. Selecting a floating window brings it to the front.
 
-## Install
+The switcher includes windows behind fullscreen apps. It skips hidden windows, pinned windows and special workspaces.
 
-Tested on Hyprland 0.57.2 with its Lua configuration, a systemd user session, Python 3.10+ and grim 1.5.0 with `-T` support. Dux Shell is optional.
+## Installation
 
-On Arch Linux or CachyOS, install the runtime dependencies with
+You'll need Hyprland with Lua configuration, a systemd user session, Python 3.10+ at `/usr/bin/python3` and a version of `grim` that supports `-T`. Tested with Hyprland 0.57.2 and grim 1.5.0.
+
+### 1. Install dependencies
+
+On Arch Linux or CachyOS, run
 
 ```sh
 sudo pacman -S --needed gtk3 gtk-layer-shell python-gobject python-cairo grim
 ```
 
-From a terminal in your Hyprland session, clone this repository to a permanent location.
+### 2. Install the switcher
+
+Run these commands inside your Hyprland session. Choose a permanent location for the repository because the installer links directly to the checkout.
 
 ```sh
 git clone https://github.com/Hakidoto/hypr-window-preview.git
@@ -30,65 +39,77 @@ cd hypr-window-preview
 ./install.sh
 ```
 
-The installer links the three files below to the checkout. It stops if any destination already belongs to something else.
+The installer links the [Lua module](config/switcher.lua), [preview overlay](window-preview.py) and [user service](systemd/hypr-window-preview.service). It stops if a destination already contains an unrelated file or link.
 
-| Source | Installed path |
-| --- | --- |
-| [Bindings and focus](config/switcher.lua) | `~/.config/hypr/config/switcher.lua` |
-| [GTK overlay](window-preview.py) | `~/.config/hypr/window-preview.py` |
-| [User service](systemd/hypr-window-preview.service) | `~/.config/systemd/user/hypr-window-preview.service` |
+### 3. Enable the bindings
 
-Remove conflicting Alt+Tab bindings and load the module once in your Hyprland Lua configuration, usually `~/.config/hypr/hyprland.lua` or an included bindings file.
+Remove conflicting Alt+Tab bindings. Add the following line once to `~/.config/hypr/hyprland.lua` or a bindings file it loads.
 
 ```lua
 require("config.switcher")
 ```
 
-Run `hyprctl reload` and check `hyprctl configerrors`. The installer starts the overlay in the current session. The Lua module starts it on subsequent Hyprland logins.
-
-## Appearance
-
-With Dux Shell, the panel follows the selected light or dark palette, font family, weight and scale. Change your appearance in Dux and open Alt+Tab again. The switcher also checks for changes every 1.5 seconds while visible. Icons come from the active GTK icon theme.
-
-[dux_theme.py](dux_theme.py) reads the local Dux settings and session files, the selected custom theme, and the typography and wallpaper color caches. For stock presets and bundled fonts it looks up the running shell through `$XDG_RUNTIME_DIR/dms.path` or `DMS_SHELL_DIR`. It reads color literals from `Common/StockThemes.js` without executing JavaScript. Pango loads bundled fonts for the switcher only when its `add_font_file` API is available.
-
-This integration was tested with Dux Shell 2.2.1. Its internal file layout can change. If a theme update is incomplete, the overlay keeps the last usable colors. Without Dux it uses the standalone dark purple palette and Noto Sans Medium defined in `Theme`. GTK falls back to a local font when the requested family is unavailable.
-
-## Maintenance
-
-Edit the checkout directly. Run `hyprctl reload` for Lua changes. After updating the whole checkout, run
+Reload Hyprland and check for configuration errors.
 
 ```sh
-./install.sh
 hyprctl reload
+hyprctl configerrors
 ```
 
-Hyprland handles selection and focus. It sends a list of stable window IDs and a selection index to the overlay on the Hyprland event socket. The overlay waits 85 ms before opening, then uses `grim -T` to capture the visible page of previews. Images stay in memory, refresh every 1.5 seconds and are discarded when the overlay closes. A window that cannot be captured still has a title and icon.
+The installer starts the preview service for the current session. The Lua module starts it on subsequent logins.
 
-If switching works without a panel, check the service and its session environment.
+## Previews and appearance
+
+A quick tap switches windows without capturing thumbnails. After 85 ms, the overlay opens and captures the visible page of previews. Thumbnails refresh every 1.5 seconds, stay in memory and are discarded when the overlay closes. If a window can't be captured, its title and icon still appear.
+
+The switcher looks up icons using each window's application ID, desktop entry and the active GTK icon theme. Games can display their own artwork when a matching icon is available. Otherwise, the switcher falls back to a launcher or generic icon.
+
+[Dux Shell integration](dux_theme.py) is optional. When available, the overlay follows your Dux colors, font family, weight and scale. Otherwise, it uses a built-in dark theme.
+
+## Troubleshooting
+
+**Alt+Tab changes focus but no previews appear.** Hold Alt long enough for the panel to open. If it stays hidden, check the service and its recent logs.
 
 ```sh
 systemctl --user status hypr-window-preview.service
 journalctl --user -u hypr-window-preview.service -b -n 30
 ```
 
-The systemd user manager needs the current `WAYLAND_DISPLAY` and `HYPRLAND_INSTANCE_SIGNATURE`. If your session does not export them to the manager, run these commands inside Hyprland.
+If the service is missing the current session's display or Hyprland instance, run these commands from a terminal inside Hyprland.
 
 ```sh
 systemctl --user import-environment WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE
 systemctl --user restart hypr-window-preview.service
 ```
 
-## Tests
+**The panel shows icons but no thumbnails.** Check that `grim -h` lists the `-T` option for capturing individual windows.
 
-Run these from the checkout with the runtime dependencies and a Lua interpreter installed. The tests use fake windows and a temporary home directory.
+## Updating
+
+After updating the checkout, restart the overlay and reload the bindings.
+
+```sh
+./install.sh
+hyprctl reload
+```
+
+## Uninstalling
+
+Remove `require("config.switcher")` from your Hyprland configuration and restore your previous bindings. From the original checkout, run
+
+```sh
+hyprctl reload
+./install.sh uninstall
+```
+
+You can now move or delete the checkout.
+
+## Running the tests
+
+With the runtime dependencies and a Lua interpreter installed, run these commands from the repository root.
 
 ```sh
 lua tests/switcher.lua
 python -m unittest discover -s tests
 bash tests/install.sh
 ```
-
-## Uninstall
-
-Remove the `require("config.switcher")` line, restore your preferred bindings and run `hyprctl reload`. Then run `./install.sh uninstall` from the same checkout to stop the service and remove its links.

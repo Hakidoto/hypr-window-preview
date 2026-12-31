@@ -10,6 +10,34 @@ preview = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(preview)
 
 
+class IconTests(unittest.TestCase):
+    def setUp(self):
+        desktop = patch.object(preview.GioUnix, "DesktopAppInfo")
+        icons = patch.object(preview.Gtk, "IconTheme")
+        self.desktop = desktop.start().new
+        self.theme = icons.start().get_default.return_value
+        self.addCleanup(desktop.stop)
+        self.addCleanup(icons.stop)
+
+    def test_named_proton_game_uses_its_desktop_icon(self):
+        result = preview.icon_for("steam_app_ExampleGame")
+        self.desktop.assert_called_once_with("steam_app_ExampleGame.desktop")
+        self.assertIs(result, self.theme.lookup_by_gicon.return_value.load_icon.return_value)
+        self.theme.lookup_icon.assert_not_called()
+
+    def test_fallbacks_keep_game_icons_distinct(self):
+        self.desktop.side_effect = TypeError("no desktop file")
+        for app, expected in [("steam_app_OtherGame", "steam_app_OtherGame"),
+                              ("steam_app_1091500", "steam_icon_1091500"),
+                              ("steam_app_default", "steam"),
+                              ("steam_proton", "steam"),
+                              ("zen", "zen-browser")]:
+            with self.subTest(app=app):
+                item = Mock()
+                self.theme.lookup_icon.side_effect = lambda name, *_: item if name == expected else None
+                self.assertIs(preview.icon_for(app), item.load_icon.return_value)
+
+
 class OverlayTests(unittest.TestCase):
     def setUp(self):
         self.overlay = preview.Switcher.__new__(preview.Switcher)
@@ -63,6 +91,18 @@ class OverlayTests(unittest.TestCase):
             self.assertEqual(overlay.font.get_weight(), 600)
             overlay.update(refresh=True)
             overlay.win.queue_draw.assert_called_once()
+
+    def test_title_spacing_follows_font_changes(self):
+        overlay = self.overlay
+        overlay.theme = None
+        with patch.object(preview, "load_theme", side_effect=[
+            preview.Theme(family="Google Sans Flex"), preview.Theme(family="Inter")
+        ]):
+            overlay.apply_theme()
+            overlay.win.get_pango_context().set_round_glyph_positions.assert_called_with(False)
+            self.assertEqual(overlay.font.get_variations(), "opsz=18")
+            overlay.apply_theme()
+            self.assertFalse(overlay.font.get_variations())
 
     def test_late_thumbnail_does_not_survive_hide(self):
         overlay = self.overlay
